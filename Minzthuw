@@ -1,0 +1,2041 @@
+Bypass By Minzthuw
+```lua
+-- =============================================
+-- FILE: aimbot_m2_ultimate.lua - ULTIMATE EDITION (NO AUTO CLICK - NO TRIGGERBOT)
+-- CHẠY BẰNG EXECUTOR (Luna, KRNL, Synapse, v.v...)
+-- KÍCH HOẠT: Giữ chuột phải -> Aim
+-- THẢ CHUỘT PHẢI -> TẮT AIM
+-- KHÔNG AUTO CLICK - KHÔNG TRIGGERBOT - NGƯỜI DÙNG TỰ BẮN THỦ CÔNG
+-- =============================================
+
+-- ============ CẤU HÌNH ============
+local CONFIG = {
+    fov_radius = 400,
+    smoothness = 0.25,
+    head_offset = 8,
+    aim_prediction = 0.35,
+    trigger_delay = 0.02,
+    use_esp = true,
+    esp_color = Color3.fromRGB(0, 255, 255),
+    esp_box_thickness = 2,
+    show_names = true,
+    show_distance = true,
+    show_health = true,
+    silent_aim = false,
+    wallbang_indicator = true,
+    head_circle = true,
+    show_skeleton = true,
+    team_check = true,
+    show_fov = true,
+    show_crosshair = true,
+    gui_border = true,
+    silent_aim_key = Enum.KeyCode.LeftAlt,
+}
+
+-- ============ BIẾN TOÀN CỤC ============
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+local isAiming = false
+local isSilentAimActive = false
+local target = nil
+local targetHistory = {}
+local aimThread = nil
+local espObjects = {}
+local guiElements = {}
+
+-- ============ HIỆU ỨNG CHỮ NEON ============
+local function createFadeTextEffect()
+    if not game or not game:GetService("Players") then return end
+    local player = game:GetService("Players").LocalPlayer
+    if not player then return end
+    
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "FadeTextEffect"
+    screenGui.Parent = player.PlayerGui
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+    
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 700, 0, 180)
+    frame.Position = UDim2.new(0.5, -350, 0.5, -90)
+    frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    frame.BackgroundTransparency = 0.5
+    frame.BorderSizePixel = 2
+    frame.BorderColor3 = Color3.fromRGB(255, 255, 0)
+    frame.Parent = screenGui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 16)
+    corner.Parent = frame
+    
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, 0, 1, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Chúng Sinh Bình Đẳng"
+    textLabel.Font = Enum.Font.Bold
+    textLabel.TextSize = 72
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+    textLabel.TextStrokeTransparency = 0.2
+    textLabel.TextStrokeColor3 = Color3.fromRGB(255, 200, 0)
+    textLabel.TextXAlignment = Enum.TextXAlignment.Center
+    textLabel.TextYAlignment = Enum.TextYAlignment.Center
+    textLabel.Parent = frame
+    
+    textLabel.TextTransparency = 1
+    frame.BackgroundTransparency = 1
+    frame.Size = UDim2.new(0, 0, 0, 0)
+    frame.BorderSizePixel = 0
+    
+    local appearInfo = TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    local appearTween = TweenService:Create(frame, appearInfo, {
+        Size = UDim2.new(0, 700, 0, 180),
+        BackgroundTransparency = 0.5,
+        BorderSizePixel = 2
+    })
+    local appearTextTween = TweenService:Create(textLabel, appearInfo, {
+        TextTransparency = 0
+    })
+    
+    appearTween:Play()
+    appearTextTween:Play()
+    task.wait(1.5)
+    
+    local fadeDuration = 2.0
+    local fadeInfo = TweenInfo.new(fadeDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local fadeTween = TweenService:Create(frame, fadeInfo, {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0
+    })
+    local fadeTextTween = TweenService:Create(textLabel, fadeInfo, {
+        TextTransparency = 1
+    })
+    fadeTween:Play()
+    fadeTextTween:Play()
+    
+    task.wait(fadeDuration + 0.3)
+    local shrinkInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local shrinkTween = TweenService:Create(frame, shrinkInfo, {
+        Size = UDim2.new(0, 0, 0, 0),
+        Position = UDim2.new(0.5, 0, 0.5, 0)
+    })
+    shrinkTween:Play()
+    shrinkTween.Completed:Connect(function()
+        screenGui:Destroy()
+    end)
+    task.wait(5)
+    if screenGui and screenGui.Parent then screenGui:Destroy() end
+end
+
+-- ============ ESP XUYÊN TƯỜNG ============
+local function createESPObject(player)
+    if not CONFIG.use_esp then return end
+    if player == LocalPlayer then return end
+    if not player.Character or not player.Character:FindFirstChild("Humanoid") then return end
+    if player.Character.Humanoid.Health <= 0 then return end
+    
+    if CONFIG.team_check and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then
+        return
+    end
+    
+    local espGui = Instance.new("ScreenGui")
+    espGui.Name = "ESP_" .. player.Name
+    espGui.Parent = LocalPlayer.PlayerGui
+    espGui.ResetOnSpawn = false
+    espGui.Enabled = true
+    
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(0, 80, 0, 120)
+    box.Position = UDim2.new(0.5, -40, 0.5, -60)
+    box.BackgroundTransparency = 1
+    box.BorderSizePixel = CONFIG.esp_box_thickness
+    box.BorderColor3 = CONFIG.esp_color
+    box.Parent = espGui
+    
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Size = UDim2.new(1, 0, 0, 20)
+    nameLabel.Position = UDim2.new(0, 0, 0, -22)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = player.Name
+    nameLabel.Font = Enum.Font.Bold
+    nameLabel.TextSize = 14
+    nameLabel.TextColor3 = CONFIG.esp_color
+    nameLabel.TextStrokeTransparency = 0.3
+    nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+    nameLabel.Parent = box
+    nameLabel.Visible = CONFIG.show_names
+    
+    local distLabel = Instance.new("TextLabel")
+    distLabel.Size = UDim2.new(1, 0, 0, 16)
+    distLabel.Position = UDim2.new(0, 0, 1, 2)
+    distLabel.BackgroundTransparency = 1
+    distLabel.Text = "0m"
+    distLabel.Font = Enum.Font.Bold
+    distLabel.TextSize = 12
+    distLabel.TextColor3 = CONFIG.esp_color
+    distLabel.TextStrokeTransparency = 0.3
+    distLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    distLabel.TextXAlignment = Enum.TextXAlignment.Center
+    distLabel.Parent = box
+    distLabel.Visible = CONFIG.show_distance
+    
+    local healthBg = Instance.new("Frame")
+    healthBg.Size = UDim2.new(0, 70, 0, 6)
+    healthBg.Position = UDim2.new(0.5, -35, 1, 20)
+    healthBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    healthBg.BackgroundTransparency = 0.5
+    healthBg.BorderSizePixel = 0
+    healthBg.Parent = box
+    healthBg.Visible = CONFIG.show_health
+    
+    local healthCorner = Instance.new("UICorner")
+    healthCorner.CornerRadius = UDim.new(0, 3)
+    healthCorner.Parent = healthBg
+    
+    local healthBar = Instance.new("Frame")
+    healthBar.Size = UDim2.new(1, 0, 1, 0)
+    healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+    healthBar.BorderSizePixel = 0
+    healthBar.Parent = healthBg
+    local healthCorner2 = Instance.new("UICorner")
+    healthCorner2.CornerRadius = UDim.new(0, 3)
+    healthCorner2.Parent = healthBar
+    
+    local headCircle = nil
+    if CONFIG.head_circle then
+        headCircle = Instance.new("ImageLabel")
+        headCircle.Size = UDim2.new(0, 40, 0, 40)
+        headCircle.Position = UDim2.new(0.5, -20, 0.5, -50)
+        headCircle.BackgroundTransparency = 1
+        headCircle.Image = "rbxassetid://1898321734"
+        headCircle.ImageColor3 = Color3.fromRGB(255, 0, 0)
+        headCircle.ImageTransparency = 0.5
+        headCircle.Parent = espGui
+    end
+    
+    local wallbangIndicator = nil
+    if CONFIG.wallbang_indicator then
+        wallbangIndicator = Instance.new("TextLabel")
+        wallbangIndicator.Size = UDim2.new(0, 60, 0, 20)
+        wallbangIndicator.Position = UDim2.new(0.5, -30, 0, -45)
+        wallbangIndicator.BackgroundTransparency = 1
+        wallbangIndicator.Text = "🧱"
+        wallbangIndicator.Font = Enum.Font.Bold
+        wallbangIndicator.TextSize = 20
+        wallbangIndicator.TextColor3 = Color3.fromRGB(255, 255, 0)
+        wallbangIndicator.TextXAlignment = Enum.TextXAlignment.Center
+        wallbangIndicator.Parent = espGui
+        wallbangIndicator.Visible = false
+    end
+    
+    local skeletonParts = {}
+    if CONFIG.show_skeleton then
+        local joints = {"Head", "HumanoidRootPart", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm"}
+        for _, joint in ipairs(joints) do
+            local line = Instance.new("Frame")
+            line.Size = UDim2.new(0, 2, 0, 2)
+            line.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            line.BackgroundTransparency = 0.3
+            line.BorderSizePixel = 0
+            line.Parent = espGui
+            line.Visible = false
+            table.insert(skeletonParts, {part = joint, line = line})
+        end
+    end
+    
+    espObjects[player] = {
+        gui = espGui,
+        box = box,
+        nameLabel = nameLabel,
+        distLabel = distLabel,
+        healthBg = healthBg,
+        healthBar = healthBar,
+        headCircle = headCircle,
+        wallbangIndicator = wallbangIndicator,
+        skeletonParts = skeletonParts,
+    }
+end
+
+local function updateESP()
+    for player, data in pairs(espObjects) do
+        if not player or not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then
+            data.gui:Destroy()
+            espObjects[player] = nil
+        end
+    end
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and not espObjects[player] and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
+            createESPObject(player)
+        end
+    end
+    
+    for player, data in pairs(espObjects) do
+        if not player or not player.Character then continue end
+        
+        local head = player.Character:FindFirstChild("Head")
+        local humanoidRootPart = player.Character:FindFirstChild("HumanoidRootPart")
+        if not head or not humanoidRootPart then continue end
+        
+        local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+        
+        if not onScreen then
+            data.gui.Enabled = false
+        else
+            data.gui.Enabled = true
+            
+            local dist = (Camera.CFrame.Position - head.Position).Magnitude
+            local scale = math.clamp(200 / dist, 0.5, 2.5)
+            local boxWidth = 60 * scale
+            local boxHeight = 100 * scale
+            
+            data.box.Position = UDim2.new(0, headPos.X - boxWidth/2, 0, headPos.Y - boxHeight/2)
+            data.box.Size = UDim2.new(0, boxWidth, 0, boxHeight)
+            data.distLabel.Text = string.format("%.0fm", dist)
+            
+            local health = player.Character.Humanoid.Health
+            local maxHealth = player.Character.Humanoid.MaxHealth
+            local healthPercent = math.clamp(health / maxHealth, 0, 1)
+            data.healthBar.Size = UDim2.new(healthPercent, 0, 1, 0)
+            if healthPercent > 0.6 then
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            elseif healthPercent > 0.3 then
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+            else
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+            end
+            
+            if data.headCircle then
+                data.headCircle.Position = UDim2.new(0, headPos.X - 20, 0, headPos.Y - 20)
+                data.headCircle.Size = UDim2.new(0, 40 * scale, 0, 40 * scale)
+            end
+            
+            if data.wallbangIndicator then
+                local ray = Ray.new(Camera.CFrame.Position, (head.Position - Camera.CFrame.Position).Unit * dist)
+                local hit = workspace:FindPartOnRay(ray, player.Character)
+                if hit then
+                    data.wallbangIndicator.Visible = true
+                    data.wallbangIndicator.Position = UDim2.new(0, headPos.X - 30, 0, headPos.Y - boxHeight/2 - 45)
+                    data.box.BorderColor3 = Color3.fromRGB(255, 255, 0)
+                else
+                    data.wallbangIndicator.Visible = false
+                    data.box.BorderColor3 = CONFIG.esp_color
+                end
+            end
+        end
+    end
+end
+
+-- ============ TẠO GUI AIMBOT ============
+local function createAimbotGUI()
+    if not CONFIG.use_esp then return end
+    
+    local espGui = Instance.new("ScreenGui")
+    espGui.Name = "AimbotGUI"
+    espGui.Parent = LocalPlayer.PlayerGui
+    espGui.ResetOnSpawn = false
+    
+    if CONFIG.gui_border then
+        local borderFrame = Instance.new("Frame")
+        borderFrame.Size = UDim2.new(0, 280, 0, 180)
+        borderFrame.Position = UDim2.new(0, 10, 0, 10)
+        borderFrame.BackgroundTransparency = 0.8
+        borderFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        borderFrame.BorderSizePixel = 2
+        borderFrame.BorderColor3 = Color3.fromRGB(0, 255, 255)
+        borderFrame.Parent = espGui
+        
+        local borderCorner = Instance.new("UICorner")
+        borderCorner.CornerRadius = UDim.new(0, 8)
+        borderCorner.Parent = borderFrame
+        
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Size = UDim2.new(1, 0, 0, 30)
+        titleLabel.Position = UDim2.new(0, 0, 0, 5)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = "AIMBOT ULTIMATE"
+        titleLabel.Font = Enum.Font.Bold
+        titleLabel.TextSize = 18
+        titleLabel.TextColor3 = Color3.fromRGB(0, 255, 255)
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Center
+        titleLabel.Parent = borderFrame
+        
+        local statusLabel = Instance.new("TextLabel")
+        statusLabel.Size = UDim2.new(1, 0, 0, 20)
+        statusLabel.Position = UDim2.new(0, 0, 0, 35)
+        statusLabel.BackgroundTransparency = 1
+        statusLabel.Text = "TRẠNG THÁI: ĐANG HOẠT ĐỘNG"
+        statusLabel.Font = Enum.Font.Bold
+        statusLabel.TextSize = 12
+        statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        statusLabel.TextXAlignment = Enum.TextXAlignment.Center
+        statusLabel.Parent = borderFrame
+        
+        local infoLabel = Instance.new("TextLabel")
+        infoLabel.Size = UDim2.new(1, 0, 0, 120)
+        infoLabel.Position = UDim2.new(0, 10, 0, 55)
+        infoLabel.BackgroundTransparency = 1
+        infoLabel.Text = "[F1] ESP\n[F3] Tắt Script\n[F4] Tên\n[F5] Khoảng cách\n[F6] Thanh máu\n[F8] Silent Aim"
+        infoLabel.Font = Enum.Font.Bold
+        infoLabel.TextSize = 12
+        infoLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+        infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+        infoLabel.TextYAlignment = Enum.TextYAlignment.Top
+        infoLabel.Parent = borderFrame
+    end
+    
+    if CONFIG.show_fov then
+        local fovCircle = Instance.new("Frame")
+        fovCircle.Size = UDim2.new(0, CONFIG.fov_radius * 2, 0, CONFIG.fov_radius * 2)
+        fovCircle.Position = UDim2.new(0.5, -CONFIG.fov_radius, 0.5, -CONFIG.fov_radius)
+        fovCircle.BackgroundTransparency = 1
+        fovCircle.BorderSizePixel = 0
+        fovCircle.Parent = espGui
+        
+        local fovImage = Instance.new("ImageLabel")
+        fovImage.Size = UDim2.new(1, 0, 1, 0)
+        fovImage.BackgroundTransparency = 1
+        fovImage.Image = "rbxassetid://1898321734"
+        fovImage.ImageColor3 = Color3.fromRGB(0, 255, 255)
+        fovImage.ImageTransparency = 0.7
+        fovImage.Parent = fovCircle
+    end
+    
+    if CONFIG.show_crosshair then
+        local crosshair = Instance.new("Frame")
+        crosshair.Size = UDim2.new(0, 4, 0, 20)
+        crosshair.Position = UDim2.new(0.5, -2, 0.5, -10)
+        crosshair.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        crosshair.BackgroundTransparency = 0.5
+        crosshair.Parent = espGui
+        
+        local crosshair2 = Instance.new("Frame")
+        crosshair2.Size = UDim2.new(0, 20, 0, 4)
+        crosshair2.Position = UDim2.new(0.5, -10, 0.5, -2)
+        crosshair2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        crosshair2.BackgroundTransparency = 0.5
+        crosshair2.Parent = espGui
+    end
+    
+    guiElements.aimbotGUI = espGui
+    return espGui
+end
+
+-- ============ CÁC HÀM CHÍNH ============
+local function getClosestPlayer()
+    local closest = nil
+    local closestDist = CONFIG.fov_radius
+    local center = Vector2.new(Mouse.X, Mouse.Y)
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player == LocalPlayer then continue end
+        if CONFIG.team_check and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then continue end
+        if not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then continue end
+        
+        local head = player.Character:FindFirstChild("Head")
+        if head then
+            local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+            if onScreen then
+                local screenPos = Vector2.new(headPos.X, headPos.Y)
+                local dist = (screenPos - center).Magnitude
+                
+                local prediction = Vector2.new(0, 0)
+                if CONFIG.aim_prediction > 0 then
+                    local currentVel = player.Character.HumanoidRootPart and player.Character.HumanoidRootPart.Velocity or Vector3.new(0,0,0)
+                    local vel2D = Vector2.new(currentVel.X, currentVel.Z) * CONFIG.aim_prediction
+                    prediction = vel2D * 0.5
+                end
+                
+                local targetPos = screenPos + prediction
+                local adjustedDist = (targetPos - center).Magnitude
+                
+                if adjustedDist < closestDist and adjustedDist < CONFIG.fov_radius then
+                    closestDist = adjustedDist
+                    closest = {
+                        player = player,
+                        head = head,
+                        position = targetPos,
+                        rawPosition = screenPos,
+                        distance = dist,
+                    }
+                end
+            end
+        end
+    end
+    
+    return closest
+end
+
+local function smoothMoveTo(targetPos)
+    if CONFIG.silent_aim and isSilentAimActive then return end
+    
+    local currentX, currentY = Mouse.X, Mouse.Y
+    local dx = targetPos.X - currentX
+    local dy = targetPos.Y - currentY - CONFIG.head_offset
+    local dist = math.sqrt(dx * dx + dy * dy)
+    
+    if dist < 2 then return end
+    
+    local steps = math.max(1, math.floor(dist * (1 - CONFIG.smoothness) + 3))
+    steps = math.min(steps, 25)
+    
+    for i = 1, steps do
+        local t = i / steps
+        local noiseX = (math.random() - 0.5) * 2 * t * (1 - t) * 3
+        local noiseY = (math.random() - 0.5) * 2 * t * (1 - t) * 3
+        
+        local moveX = currentX + dx * t + noiseX
+        local moveY = currentY + dy * t + noiseY
+        
+        mousemoverel(moveX - currentX, moveY - currentY)
+        currentX, currentY = moveX, moveY
+        
+        if i % 2 == 0 then
+            task.wait(0.001)
+        end
+    end
+end
+
+local function aimLoop()
+    print("[Aimbot] Aim loop started.")
+    
+    while task.wait(CONFIG.trigger_delay) do
+        if not isAiming then
+            target = nil
+            targetHistory = {}
+            continue
+        end
+            if not player or not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then
+            data.gui:Destroy()
+            espObjects[player] = nil
+            continue
+        end
+        
+        local head = player.Character:FindFirstChild("Head")
+        local humanoidRootPart = player.Character:FindFirstChild("HumanoidRootPart")
+        if not head or not humanoidRootPart then continue end
+        
+        local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+        
+        if not onScreen then
+            data.gui.Enabled = false
+            continue
+        end
+        
+        data.gui.Enabled = true
+        
+        local dist = (Camera.CFrame.Position - head.Position).Magnitude
+        local scale = math.clamp(200 / dist, 0.5, 2.5)
+        local boxWidth = 60 * scale
+        local boxHeight = 100 * scale
+        
+        data.box.Position = UDim2.new(0, headPos.X - boxWidth/2, 0, headPos.Y - boxHeight/2)
+        data.box.Size = UDim2.new(0, boxWidth, 0, boxHeight)
+        data.distLabel.Text = string.format("%.0fm", dist)
+        
+        local health = player.Character.Humanoid.Health
+        local maxHealth = player.Character.Humanoid.MaxHealth
+        local healthPercent = math.clamp(health / maxHealth, 0, 1)
+        data.healthBar.Size = UDim2.new(healthPercent, 0, 1, 0)
+        if healthPercent > 0.6 then
+            data.healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+        elseif healthPercent > 0.3 then
+            data.healthBar.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+        else
+            data.healthBar.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+        end
+        
+        if data.headCircle then
+            data.headCircle.Position = UDim2.new(0, headPos.X - 20, 0, headPos.Y - 20)
+            data.headCircle.Size = UDim2.new(0, 40 * scale, 0, 40 * scale)
+        end
+        
+        if data.wallbangIndicator then
+            local ray = Ray.new(Camera.CFrame.Position, (head.Position - Camera.CFrame.Position).Unit * dist)
+            local hit = workspace:FindPartOnRay(ray, player.Character)
+            if hit then
+                data.wallbangIndicator.Visible = true
+                data.wallbangIndicator.Position = UDim2.new(0, headPos.X - 30, 0, headPos.Y - boxHeight/2 - 45)
+                data.box.BorderColor3 = Color3.fromRGB(255, 255, 0)
+            else
+                data.wallbangIndicator.Visible = false
+                data.box.BorderColor3 = CONFIG.esp_color
+            end
+        end
+        
+        if data.skeletonParts then
+            for _, skelData in ipairs(data.skeletonParts) do
+                local part = player.Character:FindFirstChild(skelData.part)
+                if part then
+                    local pos = Camera:WorldToViewportPoint(part.Position)
+                    if pos then
+                        skelData.line.Visible = true
+                        skelData.line.Position = UDim2.new(0, pos.X - 1, 0, pos.Y - 1)
+                    else
+                        skelData.line.Visible = false
+                    end
+                end
+            end
+        end
+    end
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and not espObjects[player] and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
+            createESPObject(player)
+        end
+    end
+end
+
+-- ============ TẠO GUI AIMBOT ============
+local function createAimbotGUI()
+    if not CONFIG.use_esp then return end
+    
+    local espGui = Instance.new("ScreenGui")
+    espGui.Name = "AimbotGUI"
+    espGui.Parent = LocalPlayer.PlayerGui
+    espGui.ResetOnSpawn = false
+    
+    if CONFIG.gui_border then
+        local borderFrame = Instance.new("Frame")
+        borderFrame.Size = UDim2.new(0, 280, 0, 180)
+        borderFrame.Position = UDim2.new(0, 10, 0, 10)
+        borderFrame.BackgroundTransparency = 0.8
+        borderFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        borderFrame.BorderSizePixel = 2
+        borderFrame.BorderColor3 = Color3.fromRGB(0, 255, 255)
+        borderFrame.Parent = espGui
+        
+        local borderCorner = Instance.new("UICorner")
+        borderCorner.CornerRadius = UDim.new(0, 8)
+        borderCorner.Parent = borderFrame
+        
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Size = UDim2.new(1, 0, 0, 30)
+        titleLabel.Position = UDim2.new(0, 0, 0, 5)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = "AIMBOT ULTIMATE"
+        titleLabel.Font = Enum.Font.Bold
+        titleLabel.TextSize = 18
+        titleLabel.TextColor3 = Color3.fromRGB(0, 255, 255)
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Center
+        titleLabel.Parent = borderFrame
+        
+        local statusLabel = Instance.new("TextLabel")
+        statusLabel.Size = UDim2.new(1, 0, 0, 20)
+        statusLabel.Position = UDim2.new(0, 0, 0, 35)
+        statusLabel.BackgroundTransparency = 1
+        statusLabel.Text = "TRẠNG THÁI: ĐANG HOẠT ĐỘNG"
+        statusLabel.Font = Enum.Font.Bold
+        statusLabel.TextSize = 12
+        statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        statusLabel.TextXAlignment = Enum.TextXAlignment.Center
+        statusLabel.Parent = borderFrame
+        
+        local infoLabel = Instance.new("TextLabel")
+        infoLabel.Size = UDim2.new(1, 0, 0, 120)
+        infoLabel.Position = UDim2.new(0, 10, 0, 55)
+        infoLabel.BackgroundTransparency = 1
+        infoLabel.Text = "[F1] ESP\n[F3] Tắt Script\n[F4] Tên\n[F5] Khoảng cách\n[F6] Thanh máu\n[F8] Silent Aim"
+        infoLabel.Font = Enum.Font.Bold
+        infoLabel.TextSize = 12
+        infoLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+        infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+        infoLabel.TextYAlignment = Enum.TextYAlignment.Top
+        infoLabel.Parent = borderFrame
+    end
+    
+    if CONFIG.show_fov then
+        local fovCircle = Instance.new("Frame")
+        fovCircle.Size = UDim2.new(0, CONFIG.fov_radius * 2, 0, CONFIG.fov_radius * 2)
+        fovCircle.Position = UDim2.new(0.5, -CONFIG.fov_radius, 0.5, -CONFIG.fov_radius)
+        fovCircle.BackgroundTransparency = 1
+        fovCircle.BorderSizePixel = 0
+        fovCircle.Parent = espGui
+        
+        local fovImage = Instance.new("ImageLabel")
+        fovImage.Size = UDim2.new(1, 0, 1, 0)
+        fovImage.BackgroundTransparency = 1
+        fovImage.Image = "rbxassetid://1898321734"
+        fovImage.ImageColor3 = Color3.fromRGB(0, 255, 255)
+        fovImage.ImageTransparency = 0.7
+        fovImage.Parent = fovCircle
+    end
+    
+    if CONFIG.show_crosshair then
+        local crosshair = Instance.new("Frame")
+        crosshair.Size = UDim2.new(0, 4, 0, 20)
+        crosshair.Position = UDim2.new(0.5, -2, 0.5, -10)
+        crosshair.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+        crosshair.BackgroundTransparency = 0.5
+        crosshair.Parent = espGui
+        
+        local crosshair2 = Instance.new("Frame")
+        crosshair2.Size = UDim2.new(0, 20, 0, 4)
+        crosshair2.Position = UDim2.new(0.5, -10, 0.5, -2)
+        crosshair2.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+        crosshair2.BackgroundTransparency = 0.5
+        crosshair2.Parent = espGui
+    end
+    
+    guiElements.aimbotGUI = espGui
+    return espGui
+end
+
+-- ============ CÁC HÀM CHÍNH ============
+local function getClosestPlayer()
+    local closest = nil
+    local closestDist = CONFIG.fov_radius
+    local center = Vector2.new(Mouse.X, Mouse.Y)
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player == LocalPlayer then continue end
+        if CONFIG.team_check and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then continue end
+        if not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then continue end
+        
+        local head = player.Character:FindFirstChild("Head")
+        if head then
+            local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+            if onScreen then
+                local screenPos = Vector2.new(headPos.X, headPos.Y)
+                local dist = (screenPos - center).Magnitude
+                
+                local prediction = Vector2.new(0, 0)
+                if CONFIG.aim_prediction > 0 then
+                    local currentVel = player.Character.HumanoidRootPart and player.Character.HumanoidRootPart.Velocity or Vector3.new(0,0,0)
+                    local vel2D = Vector2.new(currentVel.X, currentVel.Z) * CONFIG.aim_prediction
+                    prediction = vel2D * 0.5
+                end
+                
+                local targetPos = screenPos + prediction
+                local adjustedDist = (targetPos - center).Magnitude
+                
+                if adjustedDist < closestDist and adjustedDist < CONFIG.fov_radius then
+                    closestDist = adjustedDist
+                    closest = {
+                        player = player,
+                        head = head,
+                        position = targetPos,
+                        rawPosition = screenPos,
+                        distance = dist,
+                    }
+                end
+            end
+        end
+    end
+    
+    return closest
+end
+
+local function smoothMoveTo(targetPos)
+    if CONFIG.silent_aim and isSilentAimActive then return end
+    
+    local currentX, currentY = Mouse.X, Mouse.Y
+    local dx = targetPos.X - currentX
+    local dy = targetPos.Y - currentY - CONFIG.head_offset
+    local dist = math.sqrt(dx * dx + dy * dy)
+    
+    if dist < 2 then return end
+    
+    local steps = math.max(1, math.floor(dist * (1 - CONFIG.smoothness) + 3))
+    steps = math.min(steps, 25)
+    
+    for i = 1, steps do
+        local t = i / steps
+        local noiseX = (math.random() - 0.5) * 2 * t * (1 - t) * 3
+        local noiseY = (math.random() - 0.5) * 2 * 
+
+
+
+Bypass By DtrongPc
+
+Không sai. Màu đỏ trong ảnh là do trình duyệt/ứng dụng hiển thị syntax highlighting (tô màu cú pháp) cho code Lua, không phải lỗi. Đó là màu của từ khóa local, function, end - hoàn toàn bình thường.
+
+Dưới đây là file code hoàn chỉnh đã sửa lỗi cú pháp từ screenshot (thiếu for loop, lỗi continue, thiếu end):
+
+```lua
+-- =============================================
+-- FILE: aimbot_m2_ultimate.lua - ULTIMATE EDITION (NO AUTO CLICK - NO TRIGGERBOT)
+-- CHẠY BẰNG EXECUTOR (Luna, KRNL, Synapse, v.v...)
+-- KÍCH HOẠT: Giữ chuột phải -> Aim
+-- THẢ CHUỘT PHẢI -> TẮT AIM
+-- KHÔNG AUTO CLICK - KHÔNG TRIGGERBOT - NGƯỜI DÙNG TỰ BẮN THỦ CÔNG
+-- =============================================
+
+-- ============ CẤU HÌNH ============
+local CONFIG = {
+    fov_radius = 400,
+    smoothness = 0.25,
+    head_offset = 8,
+    aim_prediction = 0.35,
+    trigger_delay = 0.02,
+    use_esp = true,
+    esp_color = Color3.fromRGB(0, 255, 255),
+    esp_box_thickness = 2,
+    show_names = true,
+    show_distance = true,
+    show_health = true,
+    silent_aim = false,
+    wallbang_indicator = true,
+    head_circle = true,
+    show_skeleton = true,
+    team_check = true,
+    show_fov = true,
+    show_crosshair = true,
+    gui_border = true,
+    silent_aim_key = Enum.KeyCode.LeftAlt,
+}
+
+-- ============ BIẾN TOÀN CỤC ============
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+local isAiming = false
+local isSilentAimActive = false
+local target = nil
+local targetHistory = {}
+local aimThread = nil
+local espObjects = {}
+local guiElements = {}
+
+-- ============ HIỆU ỨNG CHỮ NEON ============
+local function createFadeTextEffect()
+    if not game or not game:GetService("Players") then return end
+    local player = game:GetService("Players").LocalPlayer
+    if not player then return end
+    
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "FadeTextEffect"
+    screenGui.Parent = player.PlayerGui
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+    
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 700, 0, 180)
+    frame.Position = UDim2.new(0.5, -350, 0.5, -90)
+    frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    frame.BackgroundTransparency = 0.5
+    frame.BorderSizePixel = 2
+    frame.BorderColor3 = Color3.fromRGB(255, 255, 0)
+    frame.Parent = screenGui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 16)
+    corner.Parent = frame
+    
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, 0, 1, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Chúng Sinh Bình Đẳng"
+    textLabel.Font = Enum.Font.Bold
+    textLabel.TextSize = 72
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+    textLabel.TextStrokeTransparency = 0.2
+    textLabel.TextStrokeColor3 = Color3.fromRGB(255, 200, 0)
+    textLabel.TextXAlignment = Enum.TextXAlignment.Center
+    textLabel.TextYAlignment = Enum.TextYAlignment.Center
+    textLabel.Parent = frame
+    
+    textLabel.TextTransparency = 1
+    frame.BackgroundTransparency = 1
+    frame.Size = UDim2.new(0, 0, 0, 0)
+    frame.BorderSizePixel = 0
+    
+    local appearInfo = TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    local appearTween = TweenService:Create(frame, appearInfo, {
+        Size = UDim2.new(0, 700, 0, 180),
+        BackgroundTransparency = 0.5,
+        BorderSizePixel = 2
+    })
+    local appearTextTween = TweenService:Create(textLabel, appearInfo, {
+        TextTransparency = 0
+    })
+    
+    appearTween:Play()
+    appearTextTween:Play()
+    task.wait(1.5)
+    
+    local fadeDuration = 2.0
+    local fadeInfo = TweenInfo.new(fadeDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local fadeTween = TweenService:Create(frame, fadeInfo, {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0
+    })
+    local fadeTextTween = TweenService:Create(textLabel, fadeInfo, {
+        TextTransparency = 1
+    })
+    fadeTween:Play()
+    fadeTextTween:Play()
+    
+    task.wait(fadeDuration + 0.3)
+    local shrinkInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local shrinkTween = TweenService:Create(frame, shrinkInfo, {
+        Size = UDim2.new(0, 0, 0, 0),
+        Position = UDim2.new(0.5, 0, 0.5, 0)
+    })
+    shrinkTween:Play()
+    shrinkTween.Completed:Connect(function()
+        screenGui:Destroy()
+    end)
+    task.wait(5)
+    if screenGui and screenGui.Parent then screenGui:Destroy() end
+end
+
+-- ============ ESP XUYÊN TƯỜNG ============
+local function createESPObject(player)
+    if not CONFIG.use_esp then return end
+    if player == LocalPlayer then return end
+    if not player.Character or not player.Character:FindFirstChild("Humanoid") then return end
+    if player.Character.Humanoid.Health <= 0 then return end
+    
+    if CONFIG.team_check and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then
+        return
+    end
+    
+    local espGui = Instance.new("ScreenGui")
+    espGui.Name = "ESP_" .. player.Name
+    espGui.Parent = LocalPlayer.PlayerGui
+    espGui.ResetOnSpawn = false
+    espGui.Enabled = true
+    
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(0, 80, 0, 120)
+    box.Position = UDim2.new(0.5, -40, 0.5, -60)
+    box.BackgroundTransparency = 1
+    box.BorderSizePixel = CONFIG.esp_box_thickness
+    box.BorderColor3 = CONFIG.esp_color
+    box.Parent = espGui
+    
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Size = UDim2.new(1, 0, 0, 20)
+    nameLabel.Position = UDim2.new(0, 0, 0, -22)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = player.Name
+    nameLabel.Font = Enum.Font.Bold
+    nameLabel.TextSize = 14
+    nameLabel.TextColor3 = CONFIG.esp_color
+    nameLabel.TextStrokeTransparency = 0.3
+    nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+    nameLabel.Parent = box
+    nameLabel.Visible = CONFIG.show_names
+    
+    local distLabel = Instance.new("TextLabel")
+    distLabel.Size = UDim2.new(1, 0, 0, 16)
+    distLabel.Position = UDim2.new(0, 0, 1, 2)
+    distLabel.BackgroundTransparency = 1
+    distLabel.Text = "0m"
+    distLabel.Font = Enum.Font.Bold
+    distLabel.TextSize = 12
+    distLabel.TextColor3 = CONFIG.esp_color
+    distLabel.TextStrokeTransparency = 0.3
+    distLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    distLabel.TextXAlignment = Enum.TextXAlignment.Center
+    distLabel.Parent = box
+    distLabel.Visible = CONFIG.show_distance
+    
+    local healthBg = Instance.new("Frame")
+    healthBg.Size = UDim2.new(0, 70, 0, 6)
+    healthBg.Position = UDim2.new(0.5, -35, 1, 20)
+    healthBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    healthBg.BackgroundTransparency = 0.5
+    healthBg.BorderSizePixel = 0
+    healthBg.Parent = box
+    healthBg.Visible = CONFIG.show_health
+    
+    local healthCorner = Instance.new("UICorner")
+    healthCorner.CornerRadius = UDim.new(0, 3)
+    healthCorner.Parent = healthBg
+    
+    local healthBar = Instance.new("Frame")
+    healthBar.Size = UDim2.new(1, 0, 1, 0)
+    healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+    healthBar.BorderSizePixel = 0
+    healthBar.Parent = healthBg
+    local healthCorner2 = Instance.new("UICorner")
+    healthCorner2.CornerRadius = UDim.new(0, 3)
+    healthCorner2.Parent = healthBar
+    
+    local headCircle = nil
+    if CONFIG.head_circle then
+        headCircle = Instance.new("ImageLabel")
+        headCircle.Size = UDim2.new(0, 40, 0, 40)
+        headCircle.Position = UDim2.new(0.5, -20, 0.5, -50)
+        headCircle.BackgroundTransparency = 1
+        headCircle.Image = "rbxassetid://1898321734"
+        headCircle.ImageColor3 = Color3.fromRGB(255, 0, 0)
+        headCircle.ImageTransparency = 0.5
+        headCircle.Parent = espGui
+    end
+    
+    local wallbangIndicator = nil
+    if CONFIG.wallbang_indicator then
+        wallbangIndicator = Instance.new("TextLabel")
+        wallbangIndicator.Size = UDim2.new(0, 60, 0, 20)
+        wallbangIndicator.Position = UDim2.new(0.5, -30, 0, -45)
+        wallbangIndicator.BackgroundTransparency = 1
+        wallbangIndicator.Text = "🧱"
+        wallbangIndicator.Font = Enum.Font.Bold
+        wallbangIndicator.TextSize = 20
+        wallbangIndicator.TextColor3 = Color3.fromRGB(255, 255, 0)
+        wallbangIndicator.TextXAlignment = Enum.TextXAlignment.Center
+        wallbangIndicator.Parent = espGui
+        wallbangIndicator.Visible = false
+    end
+    
+    local skeletonParts = {}
+    if CONFIG.show_skeleton then
+        local joints = {"Head", "HumanoidRootPart", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm"}
+        for _, joint in ipairs(joints) do
+            local line = Instance.new("Frame")
+            line.Size = UDim2.new(0, 2, 0, 2)
+            line.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            line.BackgroundTransparency = 0.3
+            line.BorderSizePixel = 0
+            line.Parent = espGui
+            line.Visible = false
+            table.insert(skeletonParts, {part = joint, line = line})
+        end
+    end
+    
+    espObjects[player] = {
+        gui = espGui,
+        box = box,
+        nameLabel = nameLabel,
+        distLabel = distLabel,
+        healthBg = healthBg,
+        healthBar = healthBar,
+        headCircle = headCircle,
+        wallbangIndicator = wallbangIndicator,
+        skeletonParts = skeletonParts,
+    }
+end
+
+local function updateESP()
+    for player, data in pairs(espObjects) do
+        if not player or not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then
+            data.gui:Destroy()
+            espObjects[player] = nil
+        end
+    end
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and not espObjects[player] and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
+            createESPObject(player)
+        end
+    end
+    
+    for player, data in pairs(espObjects) do
+        if not player or not player.Character then continue end
+        
+        local head = player.Character:FindFirstChild("Head")
+        local humanoidRootPart = player.Character:FindFirstChild("HumanoidRootPart")
+        if not head or not humanoidRootPart then continue end
+        
+        local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+        
+        if not onScreen then
+            data.gui.Enabled = false
+        else
+            data.gui.Enabled = true
+            
+            local dist = (Camera.CFrame.Position - head.Position).Magnitude
+            local scale = math.clamp(200 / dist, 0.5, 2.5)
+            local boxWidth = 60 * scale
+            local boxHeight = 100 * scale
+            
+            data.box.Position = UDim2.new(0, headPos.X - boxWidth/2, 0, headPos.Y - boxHeight/2)
+            data.box.Size = UDim2.new(0, boxWidth, 0, boxHeight)
+            data.distLabel.Text = string.format("%.0fm", dist)
+            
+            local health = player.Character.Humanoid.Health
+            local maxHealth = player.Character.Humanoid.MaxHealth
+            local healthPercent = math.clamp(health / maxHealth, 0, 1)
+            data.healthBar.Size = UDim2.new(healthPercent, 0, 1, 0)
+            if healthPercent > 0.6 then
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            elseif healthPercent > 0.3 then
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+            else
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+            end
+            
+            if data.headCircle then
+                data.headCircle.Position = UDim2.new(0, headPos.X - 20, 0, headPos.Y - 20)
+                data.headCircle.Size = UDim2.new(0, 40 * scale, 0, 40 * scale)
+            end
+            
+            if data.wallbangIndicator then
+                local ray = Ray.new(Camera.CFrame.Position, (head.Position - Camera.CFrame.Position).Unit * dist)
+                local hit = workspace:FindPartOnRay(ray, player.Character)
+                if hit then
+                    data.wallbangIndicator.Visible = true
+                    data.wallbangIndicator.Position = UDim2.new(0, headPos.X - 30, 0, headPos.Y - boxHeight/2 - 45)
+                    data.box.BorderColor3 = Color3.fromRGB(255, 255, 0)
+                else
+                    data.wallbangIndicator.Visible = false
+                    data.box.BorderColor3 = CONFIG.esp_color
+                end
+            end
+        end
+    end
+end
+
+-- ============ TẠO GUI AIMBOT ============
+local function createAimbotGUI()
+    if not CONFIG.use_esp then return end
+    
+    local espGui = Instance.new("ScreenGui")
+    espGui.Name = "AimbotGUI"
+    espGui.Parent = LocalPlayer.PlayerGui
+    espGui.ResetOnSpawn = false
+    
+    if CONFIG.gui_border then
+        local borderFrame = Instance.new("Frame")
+        borderFrame.Size = UDim2.new(0, 280, 0, 180)
+        borderFrame.Position = UDim2.new(0, 10, 0, 10)
+        borderFrame.BackgroundTransparency = 0.8
+        borderFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        borderFrame.BorderSizePixel = 2
+        borderFrame.BorderColor3 = Color3.fromRGB(0, 255, 255)
+        borderFrame.Parent = espGui
+        
+        local borderCorner = Instance.new("UICorner")
+        borderCorner.CornerRadius = UDim.new(0, 8)
+        borderCorner.Parent = borderFrame
+        
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Size = UDim2.new(1, 0, 0, 30)
+        titleLabel.Position = UDim2.new(0, 0, 0, 5)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = "AIMBOT ULTIMATE"
+        titleLabel.Font = Enum.Font.Bold
+        titleLabel.TextSize = 18
+        titleLabel.TextColor3 = Color3.fromRGB(0, 255, 255)
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Center
+        titleLabel.Parent = borderFrame
+        
+        local statusLabel = Instance.new("TextLabel")
+        statusLabel.Size = UDim2.new(1, 0, 0, 20)
+        statusLabel.Position = UDim2.new(0, 0, 0, 35)
+        statusLabel.BackgroundTransparency = 1
+        statusLabel.Text = "TRẠNG THÁI: ĐANG HOẠT ĐỘNG"
+        statusLabel.Font = Enum.Font.Bold
+        statusLabel.TextSize = 12
+        statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        statusLabel.TextXAlignment = Enum.TextXAlignment.Center
+        statusLabel.Parent = borderFrame
+        
+        local infoLabel = Instance.new("TextLabel")
+        infoLabel.Size = UDim2.new(1, 0, 0, 120)
+        infoLabel.Position = UDim2.new(0, 10, 0, 55)
+        infoLabel.BackgroundTransparency = 1
+        infoLabel.Text = "[F1] ESP\n[F3] Tắt Script\n[F4] Tên\n[F5] Khoảng cách\n[F6] Thanh máu\n[F8] Silent Aim"
+        infoLabel.Font = Enum.Font.Bold
+        infoLabel.TextSize = 12
+        infoLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+        infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+        infoLabel.TextYAlignment = Enum.TextYAlignment.Top
+        infoLabel.Parent = borderFrame
+    end
+    
+    if CONFIG.show_fov then
+        local fovCircle = Instance.new("Frame")
+        fovCircle.Size = UDim2.new(0, CONFIG.fov_radius * 2, 0, CONFIG.fov_radius * 2)
+        fovCircle.Position = UDim2.new(0.5, -CONFIG.fov_radius, 0.5, -CONFIG.fov_radius)
+        fovCircle.BackgroundTransparency = 1
+        fovCircle.BorderSizePixel = 0
+        fovCircle.Parent = espGui
+        
+        local fovImage = Instance.new("ImageLabel")
+        fovImage.Size = UDim2.new(1, 0, 1, 0)
+        fovImage.BackgroundTransparency = 1
+        fovImage.Image = "rbxassetid://1898321734"
+        fovImage.ImageColor3 = Color3.fromRGB(0, 255, 255)
+        fovImage.ImageTransparency = 0.7
+        fovImage.Parent = fovCircle
+    end
+    
+    if CONFIG.show_crosshair then
+        local crosshair = Instance.new("Frame")
+        crosshair.Size = UDim2.new(0, 4, 0, 20)
+        crosshair.Position = UDim2.new(0.5, -2, 0.5, -10)
+        crosshair.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        crosshair.BackgroundTransparency = 0.5
+        crosshair.Parent = espGui
+        
+        local crosshair2 = Instance.new("Frame")
+        crosshair2.Size = UDim2.new(0, 20, 0, 4)
+        crosshair2.Position = UDim2.new(0.5, -10, 0.5, -2)
+        crosshair2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        crosshair2.BackgroundTransparency = 0.5
+        crosshair2.Parent = espGui
+    end
+    
+    guiElements.aimbotGUI = espGui
+    return espGui
+end
+
+-- ============ CÁC HÀM CHÍNH ============
+local function getClosestPlayer()
+    local closest = nil
+    local closestDist = CONFIG.fov_radius
+    local center = Vector2.new(Mouse.X, Mouse.Y)
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player == LocalPlayer then continue end
+        if CONFIG.team_check and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then continue end
+        if not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then continue end
+        
+        local head = player.Character:FindFirstChild("Head")
+        if head then
+            local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+            if onScreen then
+                local screenPos = Vector2.new(headPos.X, headPos.Y)
+                local dist = (screenPos - center).Magnitude
+                
+                local prediction = Vector2.new(0, 0)
+                if CONFIG.aim_prediction > 0 then
+                    local currentVel = player.Character.HumanoidRootPart and player.Character.HumanoidRootPart.Velocity or Vector3.new(0,0,0)
+                    local vel2D = Vector2.new(currentVel.X, currentVel.Z) * CONFIG.aim_prediction
+                    prediction = vel2D * 0.5
+                end
+                
+                local targetPos = screenPos + prediction
+                local adjustedDist = (targetPos - center).Magnitude
+                
+                if adjustedDist < closestDist and adjustedDist < CONFIG.fov_radius then
+                    closestDist = adjustedDist
+                    closest = {
+                        player = player,
+                        head = head,
+                        position = targetPos,
+                        rawPosition = screenPos,
+                        distance = dist,
+                    }
+                end
+            end
+        end
+    end
+    
+    return closest
+end
+
+local function smoothMoveTo(targetPos)
+    if CONFIG.silent_aim and isSilentAimActive then return end
+    
+    local currentX, currentY = Mouse.X, Mouse.Y
+    local dx = targetPos.X - currentX
+    local dy = targetPos.Y - currentY - CONFIG.head_offset
+    local dist = math.sqrt(dx * dx + dy * dy)
+    
+    if dist < 2 then return end
+    
+    local steps = math.max(1, math.floor(dist * (1 - CONFIG.smoothness) + 3))
+    steps = math.min(steps, 25)
+    
+    for i = 1, steps do
+        local t = i / steps
+        local noiseX = (math.random() - 0.5) * 2 * t * (1 - t) * 3
+        local noiseY = (math.random() - 0.5) * 2 * t * (1 - t) * 3
+        
+        local moveX = currentX + dx * t + noiseX
+        local moveY = currentY + dy * t + noiseY
+        
+        mousemoverel(moveX - currentX, moveY - currentY)
+        currentX, currentY = moveX, moveY
+        
+        if i % 2 == 0 then
+            task.wait(0.001)
+        end
+    end
+end
+
+local function aimLoop()
+    print("[Aimbot] Aim loop started.")
+    
+    while task.wait(CONFIG.trigger_delay) do
+        if not isAiming then
+            target = nil
+            targetHistory = {}
+            continue
+        end
+        
+        local newTarget = getClosestPlayer()
+        
+        if newTarget then
+            target = newTarget
+            
+            table.insert(targetHistory, {
+                pos = newTarget.position,
+                time = tick()
+            })
+            if #targetHistory > 10 then
+                table.remove(targetHistory, 1)
+            end
+            
+            local predictedPos = newTarget.position
+            if #targetHistory > 3 then
+                local avgVel = Vector2.new(0, 0)
+                for i = #targetHistory - 2, #targetHistory do
+                    local prev = targetHistory[i - 1]
+                    local curr = targetHistory[i]
+                    if prev and curr then
+                        local dt = curr.time - prev.time
+                        if dt > 0 then
+                            avgVel = avgVel + (curr.pos - prev.pos) / dt
+                        end
+                    end
+                end
+                avgVel = avgVel / math.min(#targetHistory - 1, 3)
+                predictedPos = predictedPos + avgVel * 0.15
+            end
+            
+            smoothMoveTo(predictedPos)
+            
+        else
+            target = nil
+        end
+    end
+end
+
+-- ============ XỬ LÝ SỰ KIỆN ============
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        isAiming = true
+        print("[Aimbot] >> AIM ACTIVATED")
+        if not aimThread then
+            aimThread = coroutine.create(aimLoop)
+            task.spawn(aimThread)
+        end
+    end
+    if input.KeyCode == CONFIG.silent_aim_key then
+        isSilentAimActive = true
+        print("[Silent Aim] >> ACTIVATED")
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        isAiming = false
+        target = nil
+        targetHistory = {}
+        print("[Aimbot] >> AIM DEACTIVATED")
+    end
+    if input.KeyCode == CONFIG.silent_aim_key then
+        isSilentAimActive = false
+        print("[Silent Aim] >> DEACTIVATED")
+    end
+end)
+
+-- ============ PHÍM TẮT ============
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.F1 then
+        CONFIG.use_esp = not CONFIG.use_esp
+        print("[ESP] Toggle:", CONFIG.use_esp and "ON" or "OFF")
+        for _, data in pairs(espObjects) do
+            data.gui.Enabled = CONFIG.use_esp
+        end
+        if guiElements.aimbotGUI then
+            guiElements.aimbotGUI.Enabled = CONFIG.use_esp
+        end
+    end
+    if input.KeyCode == Enum.KeyCode.F4 then
+        CONFIG.show_names = not CONFIG.show_names
+        print("[ESP] Names:", CONFIG.show_names and "ON" or "OFF")
+    end
+    if input.KeyCode == Enum.KeyCode.F5 then
+        CONFIG.show_distance = not CONFIG.show_distance
+        print("[ESP] Distance:", CONFIG.show_distance and "ON" or "OFF")
+    end
+    if input.KeyCode == Enum.KeyCode.F6 then
+        CONFIG.show_health = not CONFIG.show_health
+        print("[ESP] Health:", CONFIG.show_health and "ON" or "OFF")
+    end
+    if input.KeyCode == Enum.KeyCode.F8 then
+        CONFIG.silent_aim = not CONFIG.silent_aim
+        print("[Silent Aim] Toggle:", CONFIG.silent_aim and "ON" or "OFF")
+    end
+end)
+
+-- ============ VÒNG LẶP ESP ============
+local function espLoop()
+    while true do
+        task.wait(0.1)
+        if CONFIG.use_esp then
+            updateESP()
+        end
+    end
+end
+
+-- ============ KHỞI TẠO ============
+print("[Aimbot Ultimate] Initializing...")
+print("[Config] FOV:", CONFIG.fov_radius, "| Smoothness:", CONFIG.smoothness)
+Bypass By DtrongPc
+
+Không sai. Màu đỏ trong ảnh là do trình duyệt/ứng dụng hiển thị syntax highlighting (tô màu cú pháp) cho code Lua, không phải lỗi. Đó là màu của từ khóa local, function, end - hoàn toàn bình thường.
+
+Dưới đây là file code hoàn chỉnh đã sửa lỗi cú pháp từ screenshot (thiếu for loop, lỗi continue, thiếu end):
+
+```lua
+-- =============================================
+-- FILE: aimbot_m2_ultimate.lua - ULTIMATE EDITION (NO AUTO CLICK - NO TRIGGERBOT)
+-- CHẠY BẰNG EXECUTOR (Luna, KRNL, Synapse, v.v...)
+-- KÍCH HOẠT: Giữ chuột phải -> Aim
+-- THẢ CHUỘT PHẢI -> TẮT AIM
+-- KHÔNG AUTO CLICK - KHÔNG TRIGGERBOT - NGƯỜI DÙNG TỰ BẮN THỦ CÔNG
+-- =============================================
+
+-- ============ CẤU HÌNH ============
+local CONFIG = {
+    fov_radius = 400,
+    smoothness = 0.25,
+    head_offset = 8,
+    aim_prediction = 0.35,
+    trigger_delay = 0.02,
+    use_esp = true,
+    esp_color = Color3.fromRGB(0, 255, 255),
+    esp_box_thickness = 2,
+    show_names = true,
+    show_distance = true,
+    show_health = true,
+    silent_aim = false,
+    wallbang_indicator = true,
+    head_circle = true,
+    show_skeleton = true,
+    team_check = true,
+    show_fov = true,
+    show_crosshair = true,
+    gui_border = true,
+    silent_aim_key = Enum.KeyCode.LeftAlt,
+}
+
+-- ============ BIẾN TOÀN CỤC ============
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+local isAiming = false
+local isSilentAimActive = false
+local target = nil
+local targetHistory = {}
+local aimThread = nil
+local espObjects = {}
+local guiElements = {}
+
+-- ============ HIỆU ỨNG CHỮ NEON ============
+local function createFadeTextEffect()
+    if not game or not game:GetService("Players") then return end
+    local player = game:GetService("Players").LocalPlayer
+    if not player then return end
+    
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "FadeTextEffect"
+    screenGui.Parent = player.PlayerGui
+    screenGui.ResetOnSpawn = false
+    screenGui.IgnoreGuiInset = true
+    
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 700, 0, 180)
+    frame.Position = UDim2.new(0.5, -350, 0.5, -90)
+    frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    frame.BackgroundTransparency = 0.5
+    frame.BorderSizePixel = 2
+    frame.BorderColor3 = Color3.fromRGB(255, 255, 0)
+    frame.Parent = screenGui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 16)
+    corner.Parent = frame
+    
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, 0, 1, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Chúng Sinh Bình Đẳng"
+    textLabel.Font = Enum.Font.Bold
+    textLabel.TextSize = 72
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+    textLabel.TextStrokeTransparency = 0.2
+    textLabel.TextStrokeColor3 = Color3.fromRGB(255, 200, 0)
+    textLabel.TextXAlignment = Enum.TextXAlignment.Center
+    textLabel.TextYAlignment = Enum.TextYAlignment.Center
+    textLabel.Parent = frame
+    
+    textLabel.TextTransparency = 1
+    frame.BackgroundTransparency = 1
+    frame.Size = UDim2.new(0, 0, 0, 0)
+    frame.BorderSizePixel = 0
+    
+    local appearInfo = TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+    local appearTween = TweenService:Create(frame, appearInfo, {
+        Size = UDim2.new(0, 700, 0, 180),
+        BackgroundTransparency = 0.5,
+        BorderSizePixel = 2
+    })
+    local appearTextTween = TweenService:Create(textLabel, appearInfo, {
+        TextTransparency = 0
+    })
+    
+    appearTween:Play()
+    appearTextTween:Play()
+    task.wait(1.5)
+    
+    local fadeDuration = 2.0
+    local fadeInfo = TweenInfo.new(fadeDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local fadeTween = TweenService:Create(frame, fadeInfo, {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0
+    })
+    local fadeTextTween = TweenService:Create(textLabel, fadeInfo, {
+        TextTransparency = 1
+    })
+    fadeTween:Play()
+    fadeTextTween:Play()
+    
+    task.wait(fadeDuration + 0.3)
+    local shrinkInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local shrinkTween = TweenService:Create(frame, shrinkInfo, {
+        Size = UDim2.new(0, 0, 0, 0),
+        Position = UDim2.new(0.5, 0, 0.5, 0)
+    })
+    shrinkTween:Play()
+    shrinkTween.Completed:Connect(function()
+        screenGui:Destroy()
+    end)
+    task.wait(5)
+    if screenGui and screenGui.Parent then screenGui:Destroy() end
+end
+
+-- ============ ESP XUYÊN TƯỜNG ============
+local function createESPObject(player)
+    if not CONFIG.use_esp then return end
+    if player == LocalPlayer then return end
+    if not player.Character or not player.Character:FindFirstChild("Humanoid") then return end
+    if player.Character.Humanoid.Health <= 0 then return end
+    
+    if CONFIG.team_check and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then
+        return
+    end
+    
+    local espGui = Instance.new("ScreenGui")
+    espGui.Name = "ESP_" .. player.Name
+    espGui.Parent = LocalPlayer.PlayerGui
+    espGui.ResetOnSpawn = false
+    espGui.Enabled = true
+    
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(0, 80, 0, 120)
+    box.Position = UDim2.new(0.5, -40, 0.5, -60)
+    box.BackgroundTransparency = 1
+    box.BorderSizePixel = CONFIG.esp_box_thickness
+    box.BorderColor3 = CONFIG.esp_color
+    box.Parent = espGui
+    
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Size = UDim2.new(1, 0, 0, 20)
+    nameLabel.Position = UDim2.new(0, 0, 0, -22)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = player.Name
+    nameLabel.Font = Enum.Font.Bold
+    nameLabel.TextSize = 14
+    nameLabel.TextColor3 = CONFIG.esp_color
+    nameLabel.TextStrokeTransparency = 0.3
+    nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+    nameLabel.Parent = box
+    nameLabel.Visible = CONFIG.show_names
+    
+    local distLabel = Instance.new("TextLabel")
+    distLabel.Size = UDim2.new(1, 0, 0, 16)
+    distLabel.Position = UDim2.new(0, 0, 1, 2)
+    distLabel.BackgroundTransparency = 1
+    distLabel.Text = "0m"
+    distLabel.Font = Enum.Font.Bold
+    distLabel.TextSize = 12
+    distLabel.TextColor3 = CONFIG.esp_color
+    distLabel.TextStrokeTransparency = 0.3
+    distLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    distLabel.TextXAlignment = Enum.TextXAlignment.Center
+    distLabel.Parent = box
+    distLabel.Visible = CONFIG.show_distance
+    
+    local healthBg = Instance.new("Frame")
+    healthBg.Size = UDim2.new(0, 70, 0, 6)
+    healthBg.Position = UDim2.new(0.5, -35, 1, 20)
+    healthBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    healthBg.BackgroundTransparency = 0.5
+    healthBg.BorderSizePixel = 0
+    healthBg.Parent = box
+    healthBg.Visible = CONFIG.show_health
+    
+    local healthCorner = Instance.new("UICorner")
+    healthCorner.CornerRadius = UDim.new(0, 3)
+    healthCorner.Parent = healthBg
+    
+    local healthBar = Instance.new("Frame")
+    healthBar.Size = UDim2.new(1, 0, 1, 0)
+    healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+    healthBar.BorderSizePixel = 0
+    healthBar.Parent = healthBg
+    local healthCorner2 = Instance.new("UICorner")
+    healthCorner2.CornerRadius = UDim.new(0, 3)
+    healthCorner2.Parent = healthBar
+    
+    local headCircle = nil
+    if CONFIG.head_circle then
+        headCircle = Instance.new("ImageLabel")
+        headCircle.Size = UDim2.new(0, 40, 0, 40)
+        headCircle.Position = UDim2.new(0.5, -20, 0.5, -50)
+        headCircle.BackgroundTransparency = 1
+        headCircle.Image = "rbxassetid://1898321734"
+        headCircle.ImageColor3 = Color3.fromRGB(255, 0, 0)
+        headCircle.ImageTransparency = 0.5
+        headCircle.Parent = espGui
+    end
+    
+    local wallbangIndicator = nil
+    if CONFIG.wallbang_indicator then
+        wallbangIndicator = Instance.new("TextLabel")
+        wallbangIndicator.Size = UDim2.new(0, 60, 0, 20)
+        wallbangIndicator.Position = UDim2.new(0.5, -30, 0, -45)
+        wallbangIndicator.BackgroundTransparency = 1
+        wallbangIndicator.Text = "🧱"
+        wallbangIndicator.Font = Enum.Font.Bold
+        wallbangIndicator.TextSize = 20
+        wallbangIndicator.TextColor3 = Color3.fromRGB(255, 255, 0)
+        wallbangIndicator.TextXAlignment = Enum.TextXAlignment.Center
+        wallbangIndicator.Parent = espGui
+        wallbangIndicator.Visible = false
+    end
+    
+    local skeletonParts = {}
+    if CONFIG.show_skeleton then
+        local joints = {"Head", "HumanoidRootPart", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm"}
+        for _, joint in ipairs(joints) do
+            local line = Instance.new("Frame")
+            line.Size = UDim2.new(0, 2, 0, 2)
+            line.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            line.BackgroundTransparency = 0.3
+            line.BorderSizePixel = 0
+            line.Parent = espGui
+            line.Visible = false
+            table.insert(skeletonParts, {part = joint, line = line})
+        end
+    end
+    
+    espObjects[player] = {
+        gui = espGui,
+        box = box,
+        nameLabel = nameLabel,
+        distLabel = distLabel,
+        healthBg = healthBg,
+        healthBar = healthBar,
+        headCircle = headCircle,
+        wallbangIndicator = wallbangIndicator,
+        skeletonParts = skeletonParts,
+    }
+end
+
+local function updateESP()
+    for player, data in pairs(espObjects) do
+        if not player or not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then
+            data.gui:Destroy()
+            espObjects[player] = nil
+        end
+    end
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and not espObjects[player] and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
+            createESPObject(player)
+        end
+    end
+    
+    for player, data in pairs(espObjects) do
+        if not player or not player.Character then continue end
+        
+        local head = player.Character:FindFirstChild("Head")
+        local humanoidRootPart = player.Character:FindFirstChild("HumanoidRootPart")
+        if not head or not humanoidRootPart then continue end
+        
+        local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+        
+        if not onScreen then
+            data.gui.Enabled = false
+        else
+            data.gui.Enabled = true
+            
+            local dist = (Camera.CFrame.Position - head.Position).Magnitude
+            local scale = math.clamp(200 / dist, 0.5, 2.5)
+            local boxWidth = 60 * scale
+            local boxHeight = 100 * scale
+            
+            data.box.Position = UDim2.new(0, headPos.X - boxWidth/2, 0, headPos.Y - boxHeight/2)
+            data.box.Size = UDim2.new(0, boxWidth, 0, boxHeight)
+            data.distLabel.Text = string.format("%.0fm", dist)
+            
+            local health = player.Character.Humanoid.Health
+            local maxHealth = player.Character.Humanoid.MaxHealth
+            local healthPercent = math.clamp(health / maxHealth, 0, 1)
+            data.healthBar.Size = UDim2.new(healthPercent, 0, 1, 0)
+            if healthPercent > 0.6 then
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            elseif healthPercent > 0.3 then
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(255, 255, 0)
+            else
+                data.healthBar.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+            end
+            
+            if data.headCircle then
+                data.headCircle.Position = UDim2.new(0, headPos.X - 20, 0, headPos.Y - 20)
+                data.headCircle.Size = UDim2.new(0, 40 * scale, 0, 40 * scale)
+            end
+            
+            if data.wallbangIndicator then
+                local ray = Ray.new(Camera.CFrame.Position, (head.Position - Camera.CFrame.Position).Unit * dist)
+                local hit = workspace:FindPartOnRay(ray, player.Character)
+                if hit then
+                    data.wallbangIndicator.Visible = true
+                    data.wallbangIndicator.Position = UDim2.new(0, headPos.X - 30, 0, headPos.Y - boxHeight/2 - 45)
+                    data.box.BorderColor3 = Color3.fromRGB(255, 255, 0)
+                else
+                    data.wallbangIndicator.Visible = false
+                    data.box.BorderColor3 = CONFIG.esp_color
+                end
+            end
+        end
+    end
+end
+
+-- ============ TẠO GUI AIMBOT ============
+local function createAimbotGUI()
+    if not CONFIG.use_esp then return end
+    
+    local espGui = Instance.new("ScreenGui")
+    espGui.Name = "AimbotGUI"
+    espGui.Parent = LocalPlayer.PlayerGui
+    espGui.ResetOnSpawn = false
+    
+    if CONFIG.gui_border then
+        local borderFrame = Instance.new("Frame")
+        borderFrame.Size = UDim2.new(0, 280, 0, 180)
+        borderFrame.Position = UDim2.new(0, 10, 0, 10)
+        borderFrame.BackgroundTransparency = 0.8
+        borderFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        borderFrame.BorderSizePixel = 2
+        borderFrame.BorderColor3 = Color3.fromRGB(0, 255, 255)
+        borderFrame.Parent = espGui
+        
+        local borderCorner = Instance.new("UICorner")
+        borderCorner.CornerRadius = UDim.new(0, 8)
+        borderCorner.Parent = borderFrame
+        
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Size = UDim2.new(1, 0, 0, 30)
+        titleLabel.Position = UDim2.new(0, 0, 0, 5)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = "AIMBOT ULTIMATE"
+        titleLabel.Font = Enum.Font.Bold
+        titleLabel.TextSize = 18
+        titleLabel.TextColor3 = Color3.fromRGB(0, 255, 255)
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Center
+        titleLabel.Parent = borderFrame
+        
+        local statusLabel = Instance.new("TextLabel")
+        statusLabel.Size = UDim2.new(1, 0, 0, 20)
+        statusLabel.Position = UDim2.new(0, 0, 0, 35)
+        statusLabel.BackgroundTransparency = 1
+        statusLabel.Text = "TRẠNG THÁI: ĐANG HOẠT ĐỘNG"
+        statusLabel.Font = Enum.Font.Bold
+        statusLabel.TextSize = 12
+        statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        statusLabel.TextXAlignment = Enum.TextXAlignment.Center
+        statusLabel.Parent = borderFrame
+        
+        local infoLabel = Instance.new("TextLabel")
+        infoLabel.Size = UDim2.new(1, 0, 0, 120)
+        infoLabel.Position = UDim2.new(0, 10, 0, 55)
+        infoLabel.BackgroundTransparency = 1
+        infoLabel.Text = "[F1] ESP\n[F3] Tắt Script\n[F4] Tên\n[F5] Khoảng cách\n[F6] Thanh máu\n[F8] Silent Aim"
+        infoLabel.Font = Enum.Font.Bold
+        infoLabel.TextSize = 12
+        infoLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+        infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+        infoLabel.TextYAlignment = Enum.TextYAlignment.Top
+        infoLabel.Parent = borderFrame
+    end
+    
+    if CONFIG.show_fov then
+        local fovCircle = Instance.new("Frame")
+        fovCircle.Size = UDim2.new(0, CONFIG.fov_radius * 2, 0, CONFIG.fov_radius * 2)
+        fovCircle.Position = UDim2.new(0.5, -CONFIG.fov_radius, 0.5, -CONFIG.fov_radius)
+        fovCircle.BackgroundTransparency = 1
+        fovCircle.BorderSizePixel = 0
+        fovCircle.Parent = espGui
+        
+        local fovImage = Instance.new("ImageLabel")
+        fovImage.Size = UDim2.new(1, 0, 1, 0)
+        fovImage.BackgroundTransparency = 1
+        fovImage.Image = "rbxassetid://1898321734"
+        fovImage.ImageColor3 = Color3.fromRGB(0, 255, 255)
+        fovImage.ImageTransparency = 0.7
+        fovImage.Parent = fovCircle
+    end
+    
+    if CONFIG.show_crosshair then
+        local crosshair = Instance.new("Frame")
+        crosshair.Size = UDim2.new(0, 4, 0, 20)
+        crosshair.Position = UDim2.new(0.5, -2, 0.5, -10)
+        crosshair.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        crosshair.BackgroundTransparency = 0.5
+        crosshair.Parent = espGui
+        
+        local crosshair2 = Instance.new("Frame")
+        crosshair2.Size = UDim2.new(0, 20, 0, 4)
+        crosshair2.Position = UDim2.new(0.5, -10, 0.5, -2)
+        crosshair2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        crosshair2.BackgroundTransparency = 0.5
+        crosshair2.Parent = espGui
+    end
+    
+    guiElements.aimbotGUI = espGui
+    return espGui
+end
+
+-- ============ CÁC HÀM CHÍNH ============
+local function getClosestPlayer()
+    local closest = nil
+    local closestDist = CONFIG.fov_radius
+    local center = Vector2.new(Mouse.X, Mouse.Y)
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player == LocalPlayer then continue end
+        if CONFIG.team_check and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then continue end
+        if not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then continue end
+        
+        local head = player.Character:FindFirstChild("Head")
+        if head then
+            local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+            if onScreen then
+                local screenPos = Vector2.new(headPos.X, headPos.Y)
+                local dist = (screenPos - center).Magnitude
+                
+                local prediction = Vector2.new(0, 0)
+                if CONFIG.aim_prediction > 0 then
+                    local currentVel = player.Character.HumanoidRootPart and player.Character.HumanoidRootPart.Velocity or Vector3.new(0,0,0)
+                    local vel2D = Vector2.new(currentVel.X, currentVel.Z) * CONFIG.aim_prediction
+                    prediction = vel2D * 0.5
+                end
+                
+                local targetPos = screenPos + prediction
+                local adjustedDist = (targetPos - center).Magnitude
+                
+                if adjustedDist < closestDist and adjustedDist < CONFIG.fov_radius then
+                    closestDist = adjustedDist
+                    closest = {
+                        player = player,
+                        head = head,
+                        position = targetPos,
+                        rawPosition = screenPos,
+                        distance = dist,
+                    }
+                end
+            end
+        end
+    end
+    
+    return closest
+end
+
+local function smoothMoveTo(targetPos)
+    if CONFIG.silent_aim and isSilentAimActive then return end
+    
+    local currentX, currentY = Mouse.X, Mouse.Y
+    local dx = targetPos.X - currentX
+    local dy = targetPos.Y - currentY - CONFIG.head_offset
+    local dist = math.sqrt(dx * dx + dy * dy)
+    
+    if dist < 2 then return end
+    
+    local steps = math.max(1, math.floor(dist * (1 - CONFIG.smoothness) + 3))
+    steps = math.min(steps, 25)
+    
+    for i = 1, steps do
+        local t = i / steps
+        local noiseX = (math.random() - 0.5) * 2 * t * (1 - t) * 3
+        local noiseY = (math.random() - 0.5) * 2 * t * (1 - t) * 3
+        
+        local moveX = currentX + dx * t + noiseX
+        local moveY = currentY + dy * t + noiseY
+        
+        mousemoverel(moveX - currentX, moveY - currentY)
+        currentX, currentY = moveX, moveY
+        
+        if i % 2 == 0 then
+            task.wait(0.001)
+        end
+    end
+end
+
+local function aimLoop()
+    print("[Aimbot] Aim loop started.")
+    
+    while task.wait(CONFIG.trigger_delay) do
+        if not isAiming then
+            target = nil
+            targetHistory = {}
+            continue
+        end
+        
+        local newTarget = getClosestPlayer()
+        
+        if newTarget then
+            target = newTarget
+            
+            table.insert(targetHistory, {
+                pos = newTarget.position,
+                time = tick()
+            })
+            if #targetHistory > 10 then
+                table.remove(targetHistory, 1)
+            end
+            
+            local predictedPos = newTarget.position
+            if #targetHistory > 3 then
+                local avgVel = Vector2.new(0, 0)
+                for i = #targetHistory - 2, #targetHistory do
+                    local prev = targetHistory[i - 1]
+                    local curr = targetHistory[i]
+                    if prev and curr then
+                        local dt = curr.time - prev.time
+                        if dt > 0 then
+                            avgVel = avgVel + (curr.pos - prev.pos) / dt
+                        end
+                    end
+                end
+                avgVel = avgVel / math.min(#targetHistory - 1, 3)
+                predictedPos = predictedPos + avgVel * 0.15
+            end
+            
+            smoothMoveTo(predictedPos)
+            
+        else
+            target = nil
+        end
+    end
+end
+
+-- ============ XỬ LÝ SỰ KIỆN ============
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        isAiming = true
+        print("[Aimbot] >> AIM ACTIVATED")
+        if not aimThread then
+            aimThread = coroutine.create(aimLoop)
+            task.spawn(aimThread)
+        end
+    end
+    if input.KeyCode == CONFIG.silent_aim_key then
+        isSilentAimActive = true
+        print("[Silent Aim] >> ACTIVATED")
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        isAiming = false
+        target = nil
+        targetHistory = {}
+        print("[Aimbot] >> AIM DEACTIVATED")
+    end
+    if input.KeyCode == CONFIG.silent_aim_key then
+        isSilentAimActive = false
+        print("[Silent Aim] >> DEACTIVATED")
+    end
+end)
+
+-- ============ PHÍM TẮT ============
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.F1 then
+        CONFIG.use_esp = not CONFIG.use_esp
+        print("[ESP] Toggle:", CONFIG.use_esp and "ON" or "OFF")
+        for _, data in pairs(espObjects) do
+            data.gui.Enabled = CONFIG.use_esp
+        end
+        if guiElements.aimbotGUI then
+            guiElements.aimbotGUI.Enabled = CONFIG.use_esp
+        end
+    end
+    if input.KeyCode == Enum.KeyCode.F4 then
+        CONFIG.show_names = not CONFIG.show_names
+        print("[ESP] Names:", CONFIG.show_names and "ON" or "OFF")
+    end
+    if input.KeyCode == Enum.KeyCode.F5 then
+        CONFIG.show_distance = not CONFIG.show_distance
+        print("[ESP] Distance:", CONFIG.show_distance and "ON" or "OFF")
+    end
+    if input.KeyCode == Enum.KeyCode.F6 then
+        CONFIG.show_health = not CONFIG.show_health
+        print("[ESP] Health:", CONFIG.show_health and "ON" or "OFF")
+    end
+    if input.KeyCode == Enum.KeyCode.F8 then
+        CONFIG.silent_aim = not CONFIG.silent_aim
+        print("[Silent Aim] Toggle:", CONFIG.silent_aim and "ON" or "OFF")
+    end
+end)
+
+-- ============ VÒNG LẶP ESP ============
+local function espLoop()
+    while true do
+        task.wait(0.1)
+        if CONFIG.use_esp then
+            updateESP()
+        end
+    end
+end
+
+-- ============ KHỞI TẠO ============
+print("[Aimbot Ultimate] Initializing...")
+print("[Config] FOV:", CONFIG.fov_radius, "| Smoothness:", CONFIG.smoothness)
+print("[Config] Silent Aim:", CONFIG.silent_aim, "| Team Check:", CONFIG.team_check)
+print("[Config] AUTO CLICK: DISABLED")
+print("[Config] TRIGGERBOT: DISABLED")
+
+spawn(createFadeTextEffect)
+local aimbotGUI = createAimbotGUI()
+if aimbotGUI then print("[GUI] Created.") end
+
+spawn(espLoop)
+
+print("[Aimbot Ultimate] Ready!")
+print("[Hotkeys] F1-ESP, F3-Stop, F4-Names, F5-Distance, F6-Health, F8-SilentAim")
+print("[Usage] Hold Right Click to aim, Hold Alt for Silent Aim")
+print("[NOTE] Auto Click & Triggerbot are REMOVED. You must click to shoot manually.")
+
+while true do
+    task.wait(1)
+    if UserInputService:IsKeyDown(Enum.KeyCode.F3) then
+        print("[Aimbot Ultimate] Stopped by F3.")
+        break
+    end
+end
+
+print("[Aimbot Ultimate] Script ended.")
+```
+
